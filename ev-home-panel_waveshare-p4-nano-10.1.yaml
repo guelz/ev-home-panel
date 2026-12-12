@@ -20,6 +20,10 @@ substitutions:
   # ── sensor ──────────────────────────────────────────────────────────────────
   # Ladeplan target (evcc effectivePlanSoc via HA bridge) — > 0 = plan active.
   ha_plan_soc: sensor.evcc_ladeplan_ziel
+  # Ladeplan time "HH:MM" (evcc effectivePlanTime via HA bridge) — shown on the button.
+  ha_plan_time: sensor.evcc_ladeplan_zeit
+  # evcc charge limit in % (effectiveLimitSoc via HA bridge) — status line "voll geladen".
+  ha_wb_limit_soc: sensor.evcc_ladelimit
   # Wallbox charging power — the Warp3's own meter, in W (all consumers /1000).
   ha_wb_power: sensor.warp3_2iw7_powernow
   # evcc solar share of the loadpoints (%, HA bridge) — splits the badge into Netz/PV.

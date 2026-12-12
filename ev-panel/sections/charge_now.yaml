@@ -1,7 +1,8 @@
 # EV-Panel — top strip: "Schnellladen" + "Bis morgen früh voll laden", two
 # equal buttons. Schnellladen toggles the evcc charge mode now ↔ smart
-# (tap_charge_now); the plan button sets/cancels the evcc charge plan
-# (tap_plan) — both in scripts_charge_now.yaml. Border = $ok_green while active.
+# (tap_charge_now); the plan button sets the evcc charge plan on a tap and
+# cancels it only on a long press (plan_release) — both in
+# scripts_charge_now.yaml. Border = $ok_green while active (plan: 6 px + text).
 obj:
   id: sec_charge_now
   width: 100%
@@ -36,6 +37,7 @@ obj:
           flex_flow: ROW
           flex_align_main: CENTER
           flex_align_cross: CENTER
+          flex_align_track: CENTER   # one-row flex: centre the row vertically (default START = top)
         widgets:
           - label:
               text: "$txt_charge_now_button"
@@ -60,11 +62,33 @@ obj:
           flex_flow: ROW
           flex_align_main: CENTER
           flex_align_cross: CENTER
+          flex_align_track: CENTER   # one-row flex: centre the row vertically (default START = top)
+        # Three labels, exactly one visible (render_plan_btn): idle text, the
+        # active plan ("Ladeplan 90 %" / "bis 07:00"), or the long-press hint.
         widgets:
           - label:
+              id: plan_lbl_idle
               text: "$txt_plan_button"
               text_font: font_button_2line
               text_color: $ink
               text_align: CENTER
-        on_click:
-          - script.execute: tap_plan
+          - label:
+              id: plan_lbl_active
+              hidden: true
+              text: ""
+              text_font: font_button_2line
+              text_color: $ink
+              text_align: CENTER
+          - label:
+              id: plan_lbl_hint
+              hidden: true
+              text: "$txt_plan_hold_hint"
+              text_font: font_button_2line
+              text_color: $ink
+              text_align: CENTER
+        # Press time decides: short tap sets the plan (or only shows the hint
+        # while one is active); holding >= 1 s cancels it. See plan_release.
+        on_press:
+          - lambda: 'id(plan_press_ms) = millis();'
+        on_release:
+          - script.execute: plan_release

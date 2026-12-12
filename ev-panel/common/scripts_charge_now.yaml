@@ -6,67 +6,138 @@
 # Optimistic flip via wb_schnell_optimistic; reconciled when the select's real
 # state pushes back (wb_mode_s on_value clears the flag + re-renders).
 #
-# "Bis morgen früh voll laden": tap sets the evcc charge plan to
+# "Bis morgen früh voll laden": a short tap sets the evcc charge plan to
 # ${plan_target_soc} % by the next ${plan_target_time} via the HA script
-# ${ha_plan_script} (it computes the date and publishes the MQTT command);
-# tap while active cancels it (soc 0). Active = plan sensor > 0.
+# ${ha_plan_script} (it computes the date and publishes the MQTT command).
+# While a plan is active, a short tap only shows "Zum Löschen lange drücken";
+# holding the button >= 1 s cancels the plan (soc 0). Active = plan sensor > 0.
+# (2026-12-10: a plain tap on an active plan deleted it — on the dim night
+# screen nobody saw the green border, and the car stayed at 74 %.)
 #
 # Required substitutions: ${ha_wb_mode_select}, ${evcc_mode_now}, ${evcc_mode_smart},
-#   ${ha_plan_script}, ${ha_plan_soc}, ${plan_target_soc}, ${plan_target_time}.
+#   ${ha_plan_script}, ${ha_plan_soc}, ${ha_plan_time}, ${plan_target_soc},
+#   ${plan_target_time}.
+
+# Re-render the plan button every 10 s on top of the event-driven renders, so
+# its state can never drift from the sensors (render is idempotent and cheap).
+interval:
+  - interval: 10s
+    then:
+      - script.execute: render_plan_btn
 
 script:
-  # Border = green while a plan is active (or optimistically after setting one).
+  # Active plan: green 6 px border + "Ladeplan 90 %" / "bis 07:00" (SoC and
+  # time as evcc reports them). Idle: ink 3 px border + the normal text.
+  # Optimistically active right after a tap that sets the plan.
   - id: render_plan_btn
     then:
       - lambda: |-
-          bool active = (id(plan_soc_s).has_state() && !std::isnan(id(plan_soc_s).state)
-                         && id(plan_soc_s).state > 0.5f) || id(plan_optimistic);
+          bool have_soc = id(plan_soc_s).has_state() && !std::isnan(id(plan_soc_s).state)
+                          && id(plan_soc_s).state > 0.5f;
+          bool active = have_soc || id(plan_optimistic);
+          bool hint = active && id(plan_hint_shown);
           lv_obj_set_style_border_color(id(plan_btn),
             lv_color_hex(active ? $ok_green : $ink), 0);
+          lv_obj_set_style_border_width(id(plan_btn), active ? 6 : 3, 0);
+          auto show = [](lv_obj_t *o, bool on) {
+            if (on) lv_obj_clear_flag(o, LV_OBJ_FLAG_HIDDEN);
+            else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+          };
+          show(id(plan_lbl_idle), !active);
+          show(id(plan_lbl_active), active && !hint);
+          show(id(plan_lbl_hint), hint);
+          if (!active) return;
+          int soc = have_soc ? (int) lroundf(id(plan_soc_s).state) : ${plan_target_soc};
+          std::string t = id(plan_time_s).has_state() ? id(plan_time_s).state : "";
+          bool have_time = t.size() == 5 && t[2] == ':';
+          if (!have_soc && !have_time) {   // optimistic: show what was just sent
+            t = "${plan_target_time}";
+            have_time = true;
+          }
+          char l1[48], l2[48];
+          snprintf(l1, sizeof(l1), "${txt_plan_active_fmt}", soc);
+          std::string text = l1;
+          if (have_time) {
+            snprintf(l2, sizeof(l2), "${txt_plan_until_fmt}", t.c_str());
+            text += '\n';
+            text += l2;
+          }
+          if (text != lv_label_get_text(id(plan_lbl_active)))
+            lv_label_set_text(id(plan_lbl_active), text.c_str());
+      - script.execute: render_status   # the status line names the plan too
 
-  # Tap → set the plan, or cancel it when one is active. Setting is refused
-  # while the cable is out (flash + tap again once plugged in); cancelling
-  # always works. Unknown cable state does not block.
-  - id: tap_plan
+  # Finger lifted off the plan button. A horizontal swipe (> 60 px) is page
+  # navigation, not a tap. No plan → set it (any press length). Plan active →
+  # held >= 1 s cancels it, a shorter tap only shows the hint.
+  - id: plan_release
     then:
-      - script.execute: beep_click
       - if:
           condition:
-            lambda: |-
-              bool active = (id(plan_soc_s).has_state() && !std::isnan(id(plan_soc_s).state)
-                             && id(plan_soc_s).state > 0.5f) || id(plan_optimistic);
-              return !active && id(wb_cable_s).has_state() && !id(wb_cable_s).state;
-          then:                       # kein Kabel → nichts tun, nur warnen
-            - script.execute: { id: blink_warning, headline: "${txt_wb_plug_in_first}", duration: 5 }
-          else:
+            lambda: 'return std::abs(id(swipe_last_x) - id(swipe_start_x)) <= 60;'
+          then:
+            - script.execute: beep_click
             - if:
                 condition:
                   lambda: |-
                     return (id(plan_soc_s).has_state() && !std::isnan(id(plan_soc_s).state)
                             && id(plan_soc_s).state > 0.5f) || id(plan_optimistic);
-                then:                 # aktiv → Plan löschen
-                  - lambda: 'id(plan_optimistic) = false;'
-                  - script.stop: plan_optimistic_timeout
-                  - homeassistant.action:
-                      action: ${ha_plan_script}
-                      data:
-                        soc: "0"
-                else:                 # → Plan setzen
-                  - lambda: 'id(plan_optimistic) = true;'
-                  - homeassistant.action:
-                      action: ${ha_plan_script}
-                      data:
-                        soc: "${plan_target_soc}"
-                        time: "${plan_target_time}"
-                  - script.execute: plan_optimistic_timeout
+                then:
+                  - if:
+                      condition:
+                        lambda: 'return millis() - id(plan_press_ms) >= 1000;'
+                      then:           # lange gedrückt → Plan löschen
+                        - lambda: |-
+                            id(plan_optimistic) = false;
+                            id(plan_hint_shown) = false;
+                        - script.stop: plan_optimistic_timeout
+                        - script.stop: plan_hint
+                        - homeassistant.action:
+                            action: ${ha_plan_script}
+                            data:
+                              soc: "0"
+                        - script.execute: render_plan_btn
+                      else:           # kurz getippt → nur Hinweis
+                        - script.execute: plan_hint
+                else:
+                  - script.execute: plan_set
+
+  # Set the plan. Refused while the cable is out (flash + tap again once
+  # plugged in); unknown cable state does not block.
+  - id: plan_set
+    then:
+      - if:
+          condition:
+            lambda: 'return id(wb_cable_s).has_state() && !id(wb_cable_s).state;'
+          then:                       # kein Kabel → nichts tun, nur warnen
+            - script.execute: { id: blink_warning, headline: "${txt_wb_plug_in_first}", duration: 5 }
+          else:
+            - lambda: 'id(plan_optimistic) = true;'
+            - homeassistant.action:
+                action: ${ha_plan_script}
+                data:
+                  soc: "${plan_target_soc}"
+                  time: "${plan_target_time}"
+            - script.execute: plan_optimistic_timeout
             - script.execute: render_plan_btn
 
-  # evcc only reports the plan once the car is identified at the wallbox — if no
-  # confirmation arrives, drop the optimistic green after 20 s.
+  # Short tap on an active plan: show "Zum Löschen lange drücken" for 3 s.
+  - id: plan_hint
+    mode: restart
+    then:
+      - lambda: 'id(plan_hint_shown) = true;'
+      - script.execute: render_plan_btn
+      - delay: 3s
+      - lambda: 'id(plan_hint_shown) = false;'
+      - script.execute: render_plan_btn
+
+  # evcc only reports the plan once the car is identified at the wallbox, which
+  # took ~3 min after plugging in on 2026-12-10. Stay optimistically green that
+  # long, so the border does not drop out in between; no confirmation by then →
+  # back to the real state.
   - id: plan_optimistic_timeout
     mode: restart
     then:
-      - delay: 20s
+      - delay: 3min
       - lambda: 'id(plan_optimistic) = false;'
       - script.execute: render_plan_btn
 

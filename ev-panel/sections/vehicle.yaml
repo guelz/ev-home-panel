@@ -1,6 +1,7 @@
 # EV-Panel — §3 VEHICLE (444 px)
 # Battery + Range row, with a faint car silhouette watermark peeking in from
-# bottom-right. Top divider rule mirrors the ribbon's bottom rule for visual rhythm.
+# bottom-right. Top divider rule mirrors the ribbon's bottom rule for visual rhythm;
+# the 40 px band above it is the status line (one sentence, render_status).
 # `render_vehicle` script repaints SOC / range / battery icon from globals.
 #
 # Required substitutions:
@@ -16,9 +17,10 @@ obj:
   scrollable: false
   pad_all: 0
   widgets:
-    # Top hairline divider
+    # Hairline divider — 40 px down: the band above it holds the status line.
     - obj:
         align: TOP_MID
+        y: 40
         width: 100%
         height: 2
         bg_color: $ink
@@ -33,12 +35,26 @@ obj:
         x: 140
         y: 50
 
-    # Section label — small caps top-left
+    # Status line — one plain sentence about the charging state, right above
+    # the divider (render_status, scripts_render.yaml). One line only: every
+    # text must fit 744 px in font_status (≈ 39 × "X").
+    - label:
+        id: status_line
+        text: ""
+        align: TOP_MID
+        y: 2
+        width: 744
+        long_mode: CLIP
+        text_font: font_status
+        text_color: $ink
+        text_align: CENTER
+
+    # Section label — small caps top-left (below the divider)
     - label:
         text: "${vehicle_section_title}"
         align: TOP_LEFT
         x: 28
-        y: 18
+        y: 58
         text_font: font_section_title
         text_color: $ink_mute
         text_letter_space: 4
