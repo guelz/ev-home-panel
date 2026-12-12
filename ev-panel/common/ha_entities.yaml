@@ -54,6 +54,14 @@ sensor:
         - lambda: 'id(plan_optimistic) = false;'
         - script.execute: render_plan_btn
 
+  # evcc Ladelimit (effectiveLimitSoc, %) — status line: "voll geladen" once the
+  # car is plugged in, not charging and its SOC has reached this limit.
+  - platform: homeassistant
+    id: wb_limit_s
+    entity_id: ${ha_wb_limit_soc}
+    on_value:
+      then: [ script.execute: render_status ]
+
   - platform: homeassistant
     id: ha_range
     entity_id: ${ha_range_sensor}
@@ -161,6 +169,14 @@ text_sensor:
     id: sun_state
     entity_id: ${ha_sun}
 
+  # Ladeplan-Zeit "HH:MM" (evcc effectivePlanTime, Ortszeit, via HA bridge) —
+  # zweite Zeile des aktiven Plan-Knopfs. Unbekannt = kein Plan gemeldet.
+  - platform: homeassistant
+    id: plan_time_s
+    entity_id: ${ha_plan_time}
+    on_value:
+      then: [ script.execute: render_plan_btn ]
+
   - { platform: homeassistant, id: we_cond_0, entity_id: $ha_we_d0_cond,    on_value: { then: [ script.execute: refresh_weather ] } }
   - { platform: homeassistant, id: we_cond_1, entity_id: $ha_we_d1_cond,    on_value: { then: [ script.execute: refresh_weather ] } }
   - { platform: homeassistant, id: we_cond_2, entity_id: $ha_we_d2_cond,    on_value: { then: [ script.execute: refresh_weather ] } }
@@ -190,7 +206,7 @@ text_sensor:
     id: always_s
     entity_id: ${ha_wb_always_charge_select}
     on_value:
-      then: [ script.execute: render_settings ]
+      then: [ script.execute: render_settings, script.execute: render_status ]
 
 # ── §Cistern: pump running ──
 binary_sensor:

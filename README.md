@@ -16,7 +16,9 @@ up and parametrized so it makes a good starting point for your own panel.
 **Page 1 — Laden**
 - **Schnellladen** button: toggles evcc between *Schnell* (now) and *Smart*.
 - **Bis morgen früh voll laden** button: sets an evcc charge plan (default 90 % by
-  the next 07:00) through an HA script; tap again to cancel it.
+  the next 07:00) through an HA script. While a plan is active the button has a
+  thick green border and shows it ("Ladeplan 90 %" / "bis 07:00"). A short tap then
+  only shows "Zum Löschen lange drücken"; **hold it for 1 s to cancel** the plan.
 - Both buttons refuse to *switch on* while no cable is detected and flash
   "Bitte Kabel einstecken!" instead — so nobody assumes the car will charge.
 - **Wallbox card**: state (no car / waiting for sun / paused / charging / error),

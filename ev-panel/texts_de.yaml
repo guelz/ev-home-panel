@@ -30,6 +30,16 @@ default_glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\
 txt_charge_now_button: "Schnellladen"
 # Two lines in the 80 px button — keep it short.
 txt_plan_button: "Bis morgen früh\nvoll laden"
+# Plan button while a plan is active, line 1 (target SoC from evcc).
+# args: %d
+# max 32 bytes
+txt_plan_active_fmt: "Ladeplan %d %%"
+# Line 2, only when evcc reports the plan time (HH:MM).
+# args: %s
+# max 24 bytes
+txt_plan_until_fmt: "bis %s"
+# Shown for 3 s on a short tap while a plan is active (cancel = hold 1 s).
+txt_plan_hold_hint: "Zum Löschen\nlange drücken"
 
 # ── Settings popup (gear on the wallbox card) — evcc "Dauerhaft laden" ──
 txt_settings_title: "Laden im Normalbetrieb"
@@ -66,6 +76,37 @@ txt_wb_paused: "Laden pausiert"
 txt_wb_paused_sub: "Modus: Aus"
 txt_wb_ready: "Bereit zum Laden"
 txt_wb_ready_sub: "wartet auf Überschuss oder Start"
+
+# ── Status line (above the NIRO EV divider) ──
+# ONE line in font_status (Roboto Bold 30): every text must fit 744 px, about
+# 39 capital X or ~45 mixed letters. Red = someone has to act.
+# Charge plan: day word (txt_status_today / txt_status_tomorrow), then the time ("7" or "7:30").
+# args: %s %s
+# max 64 bytes
+txt_status_plan_fmt: "Plan aktiv: bis %s %s Uhr voll"
+txt_status_today: "heute"
+txt_status_tomorrow: "morgen"
+# Plan active but evcc has not reported its time.
+txt_status_plan_notime: "Plan aktiv: Auto wird voll geladen"
+# Smart + Dauerhaft laden on: slow from the grid, more with sun.
+txt_status_slow_pv: "Lädt langsam plus mit Solarstrom"
+# Smart + Dauerhaft laden off: solar surplus only.
+txt_status_pv_only: "Lädt, wenn Solarstrom vorhanden ist"
+txt_status_fast: "Lädt schnell mit voller Leistung"
+# Unplugged, SOC below the idle threshold (red).
+# args: %d
+# max 48 bytes
+txt_status_plug_in_fmt: "Bitte Kabel einstecken! Akku %d %%"
+# Unplugged, SOC at/above the idle threshold.
+# args: %d
+# max 48 bytes
+txt_status_ok_fmt: "Akku auf %d %%. Kein Laden notwendig."
+# Plugged in, not charging, SOC at the evcc charge limit.
+txt_status_full: "Akku ist voll geladen"
+# evcc mode "Aus" — only ever set by hand (evcc UI / kiosk / HA).
+txt_status_off: "Laden ist ausgeschaltet"
+# Wallbox error (red).
+txt_status_error: "Störung. Bitte Philipp Bescheid sagen"
 
 # ── Vehicle card ──
 txt_veh_range_unit: "km Reichweite"

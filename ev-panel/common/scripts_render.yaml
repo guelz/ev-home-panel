@@ -1,6 +1,7 @@
 # EV-Panel — render scripts that repaint LVGL widgets from globals.
 # render_wallbox  → §2 Wallbox section (4-state machine)
 # render_vehicle  → §3 Vehicle section (battery icon + SOC + range)
+# render_status   → status line above the NIRO EV divider (one plain sentence)
 # blink_warning   → §2 wallbox status flash for HA-driven warnings (e.g. "Kabel vergessen")
 
 script:
@@ -32,7 +33,9 @@ script:
           snprintf(soc_buf, sizeof(soc_buf), "%d", soc);
           lv_label_set_text(id(bat_pct), soc_buf);
 
-          if (id(ha_range).has_state()) {
+          // NaN = HA entity unavailable (Kia cloud down): keep the last good
+          // number, like SOC. (int)NaN printed "2147483" km on 2026-12-12.
+          if (id(ha_range).has_state() && !std::isnan(id(ha_range).state)) {
             char range_buf[8];
             snprintf(range_buf, sizeof(range_buf), "%d", (int)id(ha_range).state);
             lv_label_set_text(id(range_num), range_buf);
@@ -162,6 +165,80 @@ script:
 
           // Swap icon only once its online_image buffer is downloaded (else hard-fault).
           if (wb->is_loaded()) lv_img_set_src(id(wb_icon), wb->get_lv_image_dsc());
+      - script.execute: render_status
+
+  # ─── Status line (above the NIRO EV divider) — one plain sentence ─────────
+  # Spells out what is happening for people who don't read icons or border
+  # colours. First match wins:
+  #   error → unplugged (low SOC = red "plug in" / enough = "no charge needed")
+  #   → mode Aus → car full (not charging, SOC >= evcc limit - 1)
+  #   → Schnell → charge plan → Smart (Dauerhaft laden Aus = solar only,
+  #   otherwise slow from the grid plus solar). Red only when someone must act.
+  # Called by render_wallbox and render_plan_btn (which re-runs every 10 s).
+  - id: render_status
+    then:
+      - lambda: |-
+          bool err       = id(wb_error_s).has_state() && id(wb_error_s).state;
+          bool connected = id(wb_cable_s).has_state() && id(wb_cable_s).state;
+          bool charging  = id(wb_charging_s).has_state() && id(wb_charging_s).state;
+          std::string mode   = id(wb_mode_s).has_state() ? id(wb_mode_s).state : "";
+          std::string always = id(always_s).has_state() ? id(always_s).state : "";
+          bool schnell = (mode == "${evcc_mode_now}") || id(wb_schnell_optimistic);
+          bool plan = (id(plan_soc_s).has_state() && !std::isnan(id(plan_soc_s).state)
+                       && id(plan_soc_s).state > 0.5f) || id(plan_optimistic);
+          // SOC source priority as in render_vehicle: HA Kia > last good.
+          int soc = (id(ha_soc).has_state() && !std::isnan(id(ha_soc).state))
+                    ? (int) lroundf(id(ha_soc).state) : id(last_soc);
+          float thr_idle = (id(ev_idle_threshold).has_state() && !std::isnan(id(ev_idle_threshold).state))
+                           ? id(ev_idle_threshold).state : 40.0f;
+          bool full = !charging && id(wb_limit_s).has_state() && !std::isnan(id(wb_limit_s).state)
+                      && id(wb_limit_s).state > 0.5f && soc >= (int) lroundf(id(wb_limit_s).state) - 1;
+
+          std::string text;
+          bool warn = false;
+          char buf[96];
+          if (err) {
+            text = "${txt_status_error}";
+            warn = true;
+          } else if (!connected) {
+            if (soc < (int) lroundf(thr_idle)) {
+              snprintf(buf, sizeof(buf), "${txt_status_plug_in_fmt}", soc);
+              warn = true;
+            } else {
+              snprintf(buf, sizeof(buf), "${txt_status_ok_fmt}", soc);
+            }
+            text = buf;
+          } else if (mode == "${evcc_mode_off}") {
+            text = "${txt_status_off}";
+          } else if (full) {
+            text = "${txt_status_full}";
+          } else if (schnell) {
+            text = "${txt_status_fast}";
+          } else if (plan) {
+            // Plan time "HH:MM" from evcc; right after a tap (optimistic) it is
+            // not reported yet → the time the panel just sent.
+            std::string t = id(plan_time_s).has_state() ? id(plan_time_s).state : "";
+            if ((t.size() != 5 || t[2] != ':') && id(plan_optimistic)) t = "${plan_target_time}";
+            if (t.size() == 5 && t[2] == ':') {
+              int ph = atoi(t.c_str()), pm = atoi(t.c_str() + 3);
+              auto now = id(homeassistant_time).now();
+              // Plans are at most 24 h ahead: later today → "heute", else "morgen".
+              bool today = now.is_valid() && ph * 60 + pm > now.hour * 60 + now.minute;
+              char hm[8];
+              if (pm == 0) snprintf(hm, sizeof(hm), "%d", ph);
+              else snprintf(hm, sizeof(hm), "%d:%02d", ph, pm);
+              snprintf(buf, sizeof(buf), "${txt_status_plan_fmt}",
+                       today ? "${txt_status_today}" : "${txt_status_tomorrow}", hm);
+              text = buf;
+            } else {
+              text = "${txt_status_plan_notime}";
+            }
+          } else if (mode == "${evcc_mode_smart}") {
+            text = (always == "${evcc_always_off}") ? "${txt_status_pv_only}" : "${txt_status_slow_pv}";
+          }
+          if (text != lv_label_get_text(id(status_line)))
+            lv_label_set_text(id(status_line), text.c_str());
+          lv_obj_set_style_text_color(id(status_line), lv_color_hex(warn ? $warn_red : $ink), 0);
 
   # ─── HA service: blink wallbox section with custom headline ───────────────
   # Called by HA via api.services.blink_warning (defined in device YAML).

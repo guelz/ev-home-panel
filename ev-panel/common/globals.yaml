@@ -58,9 +58,13 @@ globals:
   - { id: wb_schnell_optimistic, type: bool, restore_value: no, initial_value: 'false' }
 
   # Ladeplan button: green right after a tap that SETS the plan, until the
-  # plan sensor pushes back — or 20 s pass (plan_optimistic_timeout), because
+  # plan sensor pushes back — or 3 min pass (plan_optimistic_timeout), because
   # evcc only reports the plan once the car is identified at the wallbox.
   - { id: plan_optimistic, type: bool, restore_value: no, initial_value: 'false' }
+  # millis() at the last press on the plan button — release - press >= 1 s = cancel.
+  - { id: plan_press_ms, type: uint32_t, restore_value: no, initial_value: '0' }
+  # True while the "Zum Löschen lange drücken" hint is on the plan button (3 s).
+  - { id: plan_hint_shown, type: bool, restore_value: no, initial_value: 'false' }
 
   # windows_open removed 2026-08-03: the Fenster button is now two stateless
   # buttons (win_open_btn / win_close_btn). The kia_uvo window sensors never
